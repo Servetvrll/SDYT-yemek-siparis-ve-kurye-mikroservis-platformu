@@ -1,0 +1,589 @@
+{
+  "info": {
+    "_postman_id": "ab8706eb-d357-4ff2-b6fb-a68f490f3033",
+    "name": "Courier Service API",
+    "description": "Kurye müsaitlik yönetimi, otomatik atama ve teslimat takip servisi",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "56710703",
+    "_collection_link": "https://go.postman.co/collection/56710703-ab8706eb-d357-4ff2-b6fb-a68f490f3033?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "api",
+      "item": [
+        {
+          "name": "v1",
+          "item": [
+            {
+              "name": "couriers",
+              "item": [
+                {
+                  "name": "{id}",
+                  "item": [
+                    {
+                      "name": "status",
+                      "item": [
+                        {
+                          "name": "Kuryenin müsaitlik durumunu günceller (AVAILABLE / OFFLINE)",
+                          "event": [
+                            {
+                              "listen": "test",
+                              "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                  "pm.test(\"HTTP 200 OK\", () => pm.response.to.have.status(200));",
+                                  "pm.test(\"Kurye durumu AVAILABLE oldu\", () => {",
+                                  "  pm.expect(pm.response.json().status).to.eql(\"AVAILABLE\");",
+                                  "});"
+                                ]
+                              }
+                            }
+                          ],
+                          "request": {
+                            "auth": {
+                              "type": "bearer",
+                              "bearer": [
+                                {
+                                  "key": "token",
+                                  "value": "{{adminToken}}",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "method": "PATCH",
+                            "header": [],
+                            "body": {
+                              "mode": "raw",
+                              "raw": "{\r\n  \"status\": \"AVAILABLE\"\r\n}",
+                              "options": {
+                                "raw": {
+                                  "language": "json"
+                                }
+                              }
+                            },
+                            "url": {
+                              "raw": "{{baseUrl}}/api/v1/couriers/:id/status/",
+                              "host": [
+                                "{{baseUrl}}"
+                              ],
+                              "path": [
+                                "api",
+                                "v1",
+                                "couriers",
+                                ":id",
+                                "status",
+                                ""
+                              ],
+                              "variable": [
+                                {
+                                  "key": "id",
+                                  "value": "{{courierId}}"
+                                }
+                              ]
+                            }
+                          },
+                          "response": [
+                            {
+                              "name": "Kurye durumu güncellendi",
+                              "originalRequest": {
+                                "method": "PATCH",
+                                "header": [
+                                  {
+                                    "description": "Added as a part of security scheme: bearer",
+                                    "key": "Authorization",
+                                    "value": "Bearer <token>"
+                                  }
+                                ],
+                                "url": {
+                                  "raw": "{{baseUrl}}/api/v1/couriers/:id/status/",
+                                  "host": [
+                                    "{{baseUrl}}"
+                                  ],
+                                  "path": [
+                                    "api",
+                                    "v1",
+                                    "couriers",
+                                    ":id",
+                                    "status",
+                                    ""
+                                  ],
+                                  "variable": [
+                                    {
+                                      "key": "id",
+                                      "value": "1716"
+                                    }
+                                  ]
+                                }
+                              },
+                              "status": "OK",
+                              "code": 200,
+                              "_postman_previewlanguage": "text",
+                              "header": [],
+                              "cookie": [],
+                              "body": null
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "Kuryeleri listeler (ADMIN hepsini, COURIER kendini görür)",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP 200 OK\", () => pm.response.to.have.status(200));",
+                          "const body = pm.response.json();",
+                          "pm.test(\"Kurye listesi döndü\", () => pm.expect(body).to.be.an(\"array\").that.is.not.empty);",
+                          "const uygun = body.find(c => c.status !== \"BUSY\") || body[0];",
+                          "pm.environment.set(\"courierId\", String(uygun.id));"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "value": "{{adminToken}}",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "method": "GET",
+                    "header": [],
+                    "url": {
+                      "raw": "{{baseUrl}}/api/v1/couriers/",
+                      "host": [
+                        "{{baseUrl}}"
+                      ],
+                      "path": [
+                        "api",
+                        "v1",
+                        "couriers",
+                        ""
+                      ]
+                    }
+                  },
+                  "response": [
+                    {
+                      "name": "Kurye listesi",
+                      "originalRequest": {
+                        "method": "GET",
+                        "header": [
+                          {
+                            "description": "Added as a part of security scheme: bearer",
+                            "key": "Authorization",
+                            "value": "Bearer <token>"
+                          }
+                        ],
+                        "url": {
+                          "raw": "{{baseUrl}}/api/v1/couriers/",
+                          "host": [
+                            "{{baseUrl}}"
+                          ],
+                          "path": [
+                            "api",
+                            "v1",
+                            "couriers",
+                            ""
+                          ]
+                        }
+                      },
+                      "status": "OK",
+                      "code": 200,
+                      "_postman_previewlanguage": "text",
+                      "header": [],
+                      "cookie": [],
+                      "body": null
+                    }
+                  ]
+                },
+                {
+                  "name": "Kurye profili oluşturur (COURIER veya ADMIN)",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"RBAC: Müşteri kurye profili açamaz (403 Forbidden)\", () => {",
+                          "  pm.response.to.have.status(403);",
+                          "});",
+                          "pm.test(\"Standart hata zarfı döndü\", () => {",
+                          "  pm.expect(pm.response.json().error.status).to.eql(403);",
+                          "});"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "value": "{{customerToken}}",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "method": "POST",
+                    "header": [],
+                    "body": {
+                      "mode": "raw",
+                      "raw": "{\r\n  \"full_name\": \"Yetkisiz Kurye Denemesi\",\r\n  \"vehicle_type\": \"Motor\"\r\n}",
+                      "options": {
+                        "raw": {
+                          "language": "json"
+                        }
+                      }
+                    },
+                    "url": {
+                      "raw": "{{baseUrl}}/api/v1/couriers/",
+                      "host": [
+                        "{{baseUrl}}"
+                      ],
+                      "path": [
+                        "api",
+                        "v1",
+                        "couriers",
+                        ""
+                      ]
+                    }
+                  },
+                  "response": [
+                    {
+                      "name": "Kurye profili oluşturuldu",
+                      "originalRequest": {
+                        "method": "POST",
+                        "header": [
+                          {
+                            "description": "Added as a part of security scheme: bearer",
+                            "key": "Authorization",
+                            "value": "Bearer <token>"
+                          }
+                        ],
+                        "url": {
+                          "raw": "{{baseUrl}}/api/v1/couriers/",
+                          "host": [
+                            "{{baseUrl}}"
+                          ],
+                          "path": [
+                            "api",
+                            "v1",
+                            "couriers",
+                            ""
+                          ]
+                        }
+                      },
+                      "status": "Created",
+                      "code": 201,
+                      "_postman_previewlanguage": "text",
+                      "header": [],
+                      "cookie": [],
+                      "body": null
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "deliveries",
+              "item": [
+                {
+                  "name": "{id}",
+                  "item": [
+                    {
+                      "name": "pickup",
+                      "item": [
+                        {
+                          "name": "Kurye siparişi restorandan teslim alır (ASSIGNED -> PICKED_UP)",
+                          "event": [
+                            {
+                              "listen": "test",
+                              "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                  "pm.test(\"HTTP 200 OK\", () => pm.response.to.have.status(200));",
+                                  "pm.test(\"Teslimat durumu PICKED_UP oldu\", () => {",
+                                  "  pm.expect(pm.response.json().status).to.eql(\"PICKED_UP\");",
+                                  "});"
+                                ]
+                              }
+                            }
+                          ],
+                          "request": {
+                            "auth": {
+                              "type": "bearer",
+                              "bearer": [
+                                {
+                                  "key": "token",
+                                  "value": "{{adminToken}}",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "method": "POST",
+                            "header": [],
+                            "url": {
+                              "raw": "{{baseUrl}}/api/v1/deliveries/:id/pickup/",
+                              "host": [
+                                "{{baseUrl}}"
+                              ],
+                              "path": [
+                                "api",
+                                "v1",
+                                "deliveries",
+                                ":id",
+                                "pickup",
+                                ""
+                              ],
+                              "variable": [
+                                {
+                                  "key": "id",
+                                  "value": "{{deliveryId}}"
+                                }
+                              ]
+                            }
+                          },
+                          "response": [
+                            {
+                              "name": "Sipariş yola çıktı (delivery.picked_up yayınlanır)",
+                              "originalRequest": {
+                                "method": "POST",
+                                "header": [
+                                  {
+                                    "description": "Added as a part of security scheme: bearer",
+                                    "key": "Authorization",
+                                    "value": "Bearer <token>"
+                                  }
+                                ],
+                                "url": {
+                                  "raw": "{{baseUrl}}/api/v1/deliveries/:id/pickup/",
+                                  "host": [
+                                    "{{baseUrl}}"
+                                  ],
+                                  "path": [
+                                    "api",
+                                    "v1",
+                                    "deliveries",
+                                    ":id",
+                                    "pickup",
+                                    ""
+                                  ],
+                                  "variable": [
+                                    {
+                                      "key": "id",
+                                      "value": "1716"
+                                    }
+                                  ]
+                                }
+                              },
+                              "status": "OK",
+                              "code": 200,
+                              "_postman_previewlanguage": "text",
+                              "header": [],
+                              "cookie": [],
+                              "body": null
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "name": "deliver",
+                      "item": [
+                        {
+                          "name": "Kurye siparişi müşteriye teslim eder (PICKED_UP -> DELIVERED)",
+                          "event": [
+                            {
+                              "listen": "test",
+                              "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                  "pm.test(\"HTTP 200 OK\", () => pm.response.to.have.status(200));",
+                                  "pm.test(\"Teslimat durumu DELIVERED oldu\", () => {",
+                                  "  pm.expect(pm.response.json().status).to.eql(\"DELIVERED\");",
+                                  "});"
+                                ]
+                              }
+                            }
+                          ],
+                          "request": {
+                            "auth": {
+                              "type": "bearer",
+                              "bearer": [
+                                {
+                                  "key": "token",
+                                  "value": "{{adminToken}}",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "method": "POST",
+                            "header": [],
+                            "url": {
+                              "raw": "{{baseUrl}}/api/v1/deliveries/:id/deliver/",
+                              "host": [
+                                "{{baseUrl}}"
+                              ],
+                              "path": [
+                                "api",
+                                "v1",
+                                "deliveries",
+                                ":id",
+                                "deliver",
+                                ""
+                              ],
+                              "variable": [
+                                {
+                                  "key": "id",
+                                  "value": "{{deliveryId}}"
+                                }
+                              ]
+                            }
+                          },
+                          "response": [
+                            {
+                              "name": "Teslimat tamamlandı (delivery.completed yayınlanır, kurye AVAILABLE olur)",
+                              "originalRequest": {
+                                "method": "POST",
+                                "header": [
+                                  {
+                                    "description": "Added as a part of security scheme: bearer",
+                                    "key": "Authorization",
+                                    "value": "Bearer <token>"
+                                  }
+                                ],
+                                "url": {
+                                  "raw": "{{baseUrl}}/api/v1/deliveries/:id/deliver/",
+                                  "host": [
+                                    "{{baseUrl}}"
+                                  ],
+                                  "path": [
+                                    "api",
+                                    "v1",
+                                    "deliveries",
+                                    ":id",
+                                    "deliver",
+                                    ""
+                                  ],
+                                  "variable": [
+                                    {
+                                      "key": "id",
+                                      "value": "1716"
+                                    }
+                                  ]
+                                }
+                              },
+                              "status": "OK",
+                              "code": 200,
+                              "_postman_previewlanguage": "text",
+                              "header": [],
+                              "cookie": [],
+                              "body": null
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "Teslimat kayıtlarını listeler (COURIER kendininkini, ADMIN hepsini görür)",
+                  "event": [
+                    {
+                      "listen": "test",
+                      "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                          "pm.test(\"HTTP 200 OK\", () => pm.response.to.have.status(200));",
+                          "const body = pm.response.json();",
+                          "pm.test(\"Teslimat listesi döndü\", () => pm.expect(body).to.be.an(\"array\").that.is.not.empty);",
+                          "const aktif = body.find(d => d.status === \"ASSIGNED\") || body[0];",
+                          "pm.environment.set(\"deliveryId\", String(aktif.id));"
+                        ]
+                      }
+                    }
+                  ],
+                  "request": {
+                    "auth": {
+                      "type": "bearer",
+                      "bearer": [
+                        {
+                          "key": "token",
+                          "value": "{{adminToken}}",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "method": "GET",
+                    "header": [],
+                    "url": {
+                      "raw": "{{baseUrl}}/api/v1/deliveries/",
+                      "host": [
+                        "{{baseUrl}}"
+                      ],
+                      "path": [
+                        "api",
+                        "v1",
+                        "deliveries",
+                        ""
+                      ]
+                    }
+                  },
+                  "response": [
+                    {
+                      "name": "Teslimat listesi",
+                      "originalRequest": {
+                        "method": "GET",
+                        "header": [
+                          {
+                            "description": "Added as a part of security scheme: bearer",
+                            "key": "Authorization",
+                            "value": "Bearer <token>"
+                          }
+                        ],
+                        "url": {
+                          "raw": "{{baseUrl}}/api/v1/deliveries/",
+                          "host": [
+                            "{{baseUrl}}"
+                          ],
+                          "path": [
+                            "api",
+                            "v1",
+                            "deliveries",
+                            ""
+                          ]
+                        }
+                      },
+                      "status": "OK",
+                      "code": 200,
+                      "_postman_previewlanguage": "text",
+                      "header": [],
+                      "cookie": [],
+                      "body": null
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "/"
+    }
+  ]
+}

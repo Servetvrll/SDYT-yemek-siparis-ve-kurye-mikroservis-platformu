@@ -1,0 +1,77 @@
+name: SDYT Microservices CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  e2e-and-postman-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Depoyu çek
+        uses: actions/checkout@v4
+
+      - name: Ortam dosyasını (.env) hazırla
+        run: cp Backend/.env.example Backend/.env
+
+      - name: Docker Compose ile tüm sistemi ayağa kaldır
+        working-directory: Backend
+        run: docker compose up --build -d
+
+      - name: API Gateway, Serverless ve mikroservislerin hazır olmasını bekle
+        run: |
+          for i in $(seq 1 45); do
+            GW=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health || echo 000)
+            ORD=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/api/v1/restaurants/ || echo 000)
+            AUTH=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/api/schema/ || echo 000)
+            FN=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/api/fn/delivery-fee/health || echo 000)
+            if [ "$GW" = "200" ] && [ "$ORD" = "200" ] && [ "$AUTH" = "200" ] && [ "$FN" = "200" ]; then
+              echo "Tüm servisler hazır (deneme #$i). Worker bağlantıları için 5 sn bekleniyor..."
+              sleep 5
+              exit 0
+            fi
+            echo "Bekleniyor ($i/45): gateway=$GW order=$ORD auth=$AUTH fn=$FN"
+            sleep 3
+          done
+          echo "Servisler zamanında hazır olmadı."
+          exit 1
+
+      - name: Başlangıç Admin hesabını oluştur
+        working-directory: Backend
+        run: |
+          docker compose exec -T auth-service python manage.py shell -c "
+          from django.contrib.auth import get_user_model
+          U = get_user_model()
+          if not U.objects.filter(email='admin@test.com').exists():
+              U.objects.create_superuser('admin@test.com', 'admin123', full_name='Sistem Admin')
+          "
+
+      - name: Python ortamını kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: pytest entegrasyon testleri (7/7)
+        working-directory: Backend
+        run: |
+          pip install pytest requests
+          pytest -v
+
+      - name: Postman koleksiyon testlerini Newman ile çalıştır (46 istek)
+        working-directory: Backend
+        run: npx --yes newman run postman/SDYT_Food_Delivery.postman_collection.json
+
+      - name: Hata durumunda servis loglarını yazdır
+        if: failure()
+        working-directory: Backend
+        run: |
+          docker compose ps
+          docker compose logs --tail=80
+
+      - name: Konteynerleri temizle
+        if: always()
+        working-directory: Backend
+        run: docker compose down -v

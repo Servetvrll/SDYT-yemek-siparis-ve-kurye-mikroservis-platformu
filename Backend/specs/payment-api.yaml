@@ -1,0 +1,193 @@
+openapi: 3.0.3
+info:
+  title: Payment Service API
+  version: 1.0.0
+  description: >
+    SDYT mikroservis mimarisinin simüle ödeme provizyonu ve Saga telafi (iade / refund)
+    kayıt servisi. Ödeme oluşturma ve iade işlemleri RabbitMQ olayları (`order.created`,
+    `order.rejected`) üzerinden asenkron yürütülür; bu API üzerinden ödeme ve iade
+    kayıtları sorgulanır.
+  contact:
+    name: SDYT Geliştirme Ekibi
+
+servers:
+  - url: http://localhost:8000
+    description: Nginx API Gateway (Önerilen)
+  - url: http://localhost:8003
+    description: Payment Service Doğrudan Erişim (Yerel Geliştirme)
+
+tags:
+  - name: Payments
+    description: Ödeme provizyonu ve Saga iade (refund) kayıtlarını sorgulama uç noktaları
+
+paths:
+  /api/v1/payments/:
+    get:
+      tags: [Payments]
+      operationId: listPayments
+      summary: Ödeme işlemlerini listeler (Müşteri kendininkini, Admin hepsini görür)
+      description: >
+        Rol tabanlı filtreleme uygular. `CUSTOMER` yalnızca kendi siparişlerine ait
+        ödeme/iade kayıtlarını, `ADMIN` ise sistemdeki tüm ödeme kayıtlarını görüntüler.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Ödeme ve iade kayıt listesi başarıyla getirildi
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /api/v1/payments/by-order/{order_id}/:
+    get:
+      tags: [Payments]
+      operationId: getPaymentByOrder
+      summary: Belirli bir siparişe ait ödeme ve iade durumunu getirir
+      description: >
+        Verilen `order_id` değerine karşılık gelen ödeme kaydını döndürür. Restoran
+        tarafından reddedilen siparişlerde Saga telafisi tamamlandığında `status` alanı
+        `REFUNDED` olarak görünür.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          description: Ödeme kaydı sorgulanacak siparişin kimliği
+          schema:
+            type: integer
+            example: 17
+      responses:
+        "200":
+          description: Siparişe ait ödeme ve varsa iade detayı başarıyla getirildi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "`/api/v1/auth/login/` ucundan alınan JWT access token."
+
+  schemas:
+    PaymentStatus:
+      type: string
+      enum: [PENDING, COMPLETED, FAILED, REFUNDED]
+      description: Ödeme ve Saga telafi (iade) durumu.
+      example: REFUNDED
+
+    PaymentResponse:
+      type: object
+      required: [id, order_id, customer_id, amount, status, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          readOnly: true
+          example: 14
+        order_id:
+          type: integer
+          readOnly: true
+          description: Order Service tarafındaki sipariş kimliği
+          example: 17
+        customer_id:
+          type: integer
+          readOnly: true
+          description: Auth Service tarafındaki müşteri kimliği
+          example: 12
+        amount:
+          type: string
+          description: Tahsil edilen veya iade edilen toplam tutar (TL)
+          example: "235.00"
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        transaction_ref:
+          type: string
+          nullable: true
+          readOnly: true
+          description: Simüle ödeme sağlayıcısı işlem referans kodu
+          example: TXN-20261205-0017
+        refund_reason:
+          type: string
+          nullable: true
+          readOnly: true
+          description: Saga iade (refund) tetiklendiyse iptal/iade gerekçesi
+          example: Restoran siparişi reddetti
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          example: "2026-12-05T16:57:31+03:00"
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          example: "2026-12-05T16:57:35+03:00"
+
+    ErrorEnvelope:
+      type: object
+      description: Tüm mikroservislerde ortak kullanılan standart hata yanıt zarfı.
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [status, code, message, correlation_id]
+          properties:
+            status:
+              type: integer
+              example: 404
+            code:
+              type: string
+              example: not_found
+            message:
+              type: string
+              example: Bu siparişe ait ödeme kaydı bulunamadı.
+            details:
+              nullable: true
+              oneOf:
+                - type: object
+                - type: array
+                  items:
+                    type: string
+              example: null
+            correlation_id:
+              type: string
+              example: 92515c97257541f6a1f14804f3e85ea4
+
+  responses:
+    UnauthorizedError:
+      description: Eksik veya geçersiz JWT token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+    ForbiddenError:
+      description: Kullanıcının bu ödeme kaydını görüntüleme yetkisi yok (RBAC)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+    NotFoundError:
+      description: İlgili siparişe ait ödeme kaydı bulunamadı
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"

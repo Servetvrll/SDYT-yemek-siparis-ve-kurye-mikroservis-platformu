@@ -1,0 +1,384 @@
+openapi: 3.0.3
+info:
+  title: Courier Service API
+  version: 1.0.0
+  description: >
+    SDYT mikroservis mimarisinin kurye müsaitlik yönetimi, RabbitMQ üzerinden otomatik
+    kurye atama ve teslimat yaşam döngüsü (`ASSIGNED -> PICKED_UP -> DELIVERED`) takip servisi.
+  contact:
+    name: SDYT Geliştirme Ekibi
+
+servers:
+  - url: http://localhost:8000
+    description: Nginx API Gateway (Önerilen)
+  - url: http://localhost:8004
+    description: Courier Service Doğrudan Erişim (Yerel Geliştirme)
+
+tags:
+  - name: Couriers
+    description: Kurye profili oluşturma, listeleme ve müsaitlik durumu yönetimi
+  - name: Deliveries
+    description: Teslimat kayıtlarını listeleme, restorandan teslim alma ve müşteriye teslim etme
+
+paths:
+  /api/v1/couriers/:
+    get:
+      tags: [Couriers]
+      operationId: listCouriers
+      summary: Kuryeleri listeler (ADMIN hepsini, COURIER kendini görür)
+      description: >
+        Rol tabanlı filtreleme uygular. `ADMIN` tüm kurye profillerini, `COURIER` yalnızca
+        kendi profilini görüntüler.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Kurye listesi başarıyla getirildi
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CourierResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+    post:
+      tags: [Couriers]
+      operationId: createCourierProfile
+      summary: Kurye profili oluşturur (COURIER veya ADMIN)
+      description: >
+        Giriş yapmış `COURIER` veya `ADMIN` kullanıcısı için yeni kurye profili açar.
+        Her kullanıcı için en fazla bir profil oluşturulabilir; `CUSTOMER` ve `RESTAURANT`
+        rolleri `403 Forbidden` alır.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCourierRequest"
+      responses:
+        "201":
+          description: Kurye profili başarıyla oluşturuldu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourierResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /api/v1/couriers/{id}/status/:
+    patch:
+      tags: [Couriers]
+      operationId: updateCourierStatus
+      summary: Kuryenin müsaitlik durumunu günceller (AVAILABLE / OFFLINE)
+      description: >
+        Kuryenin görev alabilirlik durumunu günceller. Aktif teslimatta (`BUSY`) olan
+        kuryenin durumu teslimat tamamlanmadan değiştirilemez.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Güncellenecek kurye profilinin kimliği
+          schema:
+            type: integer
+            example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCourierStatusRequest"
+      responses:
+        "200":
+          description: Kurye durumu başarıyla güncellendi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CourierResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /api/v1/deliveries/:
+    get:
+      tags: [Deliveries]
+      operationId: listDeliveries
+      summary: Teslimat kayıtlarını listeler (COURIER kendininkini, ADMIN hepsini görür)
+      description: >
+        RabbitMQ üzerinden sipariş onaylandığında otomatik oluşturulan teslimat kayıtlarını
+        döndürür. `ADMIN` tüm kayıtları, `COURIER` yalnızca kendisine atananları görür.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Teslimat listesi başarıyla getirildi
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DeliveryResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /api/v1/deliveries/{id}/pickup/:
+    post:
+      tags: [Deliveries]
+      operationId: pickupDelivery
+      summary: Kurye siparişi restorandan teslim alır (ASSIGNED -> PICKED_UP)
+      description: >
+        Yalnızca `ASSIGNED` durumundaki teslimatlar için geçerlidir. Durumu `PICKED_UP`
+        olarak günceller ve RabbitMQ üzerinden `delivery.picked_up` olayını yayınlar.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Teslimat kaydının kimliği
+          schema:
+            type: integer
+            example: 4
+      responses:
+        "200":
+          description: Sipariş yola çıktı (`delivery.picked_up` olayı yayınlandı)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /api/v1/deliveries/{id}/deliver/:
+    post:
+      tags: [Deliveries]
+      operationId: completeDelivery
+      summary: Kurye siparişi müşteriye teslim eder (PICKED_UP -> DELIVERED)
+      description: >
+        Yalnızca `PICKED_UP` durumundaki teslimatlar için geçerlidir (önce `pickup`
+        yapılmalıdır). Durumu `DELIVERED` yapar, `delivery.completed` olayını yayınlar
+        ve kuryeyi tekrar `AVAILABLE` durumuna çeker.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Teslimat kaydının kimliği
+          schema:
+            type: integer
+            example: 4
+      responses:
+        "200":
+          description: Teslimat tamamlandı (`delivery.completed` yayınlandı, kurye `AVAILABLE` oldu)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "`/api/v1/auth/login/` ucundan alınan JWT access token."
+
+  schemas:
+    CourierStatus:
+      type: string
+      enum: [AVAILABLE, BUSY, OFFLINE]
+      description: Kuryenin anlık müsaitlik durumu (`BUSY` sistem tarafından otomatik atanır).
+      example: AVAILABLE
+
+    DeliveryStatus:
+      type: string
+      enum: [ASSIGNED, PICKED_UP, DELIVERED]
+      description: Teslimat durum makinesi adımları.
+      example: ASSIGNED
+
+    CreateCourierRequest:
+      type: object
+      required: [full_name, vehicle_type]
+      properties:
+        full_name:
+          type: string
+          minLength: 2
+          example: Hızlı Kurye
+        vehicle_type:
+          type: string
+          example: Motor
+
+    UpdateCourierStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [AVAILABLE, OFFLINE]
+          description: Kurye tarafından manuel seçilebilen durumlar.
+          example: AVAILABLE
+
+    CourierResponse:
+      type: object
+      required: [id, user_id, full_name, vehicle_type, status, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          readOnly: true
+          example: 1
+        user_id:
+          type: integer
+          readOnly: true
+          description: Auth Service tarafındaki kullanıcı kimliği
+          example: 10
+        full_name:
+          type: string
+          example: Hızlı Kurye
+        vehicle_type:
+          type: string
+          example: Motor
+        status:
+          $ref: "#/components/schemas/CourierStatus"
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          example: "2026-12-01T13:05:18.364232+03:00"
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          example: "2026-12-05T17:04:43.398727+03:00"
+
+    DeliveryResponse:
+      type: object
+      required: [id, order_id, courier_id, status, assigned_at]
+      properties:
+        id:
+          type: integer
+          readOnly: true
+          example: 4
+        order_id:
+          type: integer
+          readOnly: true
+          description: Order Service tarafındaki sipariş kimliği
+          example: 18
+        courier_id:
+          type: integer
+          readOnly: true
+          example: 1
+        delivery_address:
+          type: string
+          example: SUBU Kampus
+        status:
+          $ref: "#/components/schemas/DeliveryStatus"
+        assigned_at:
+          type: string
+          format: date-time
+          readOnly: true
+          example: "2026-12-05T17:10:00+03:00"
+        picked_up_at:
+          type: string
+          format: date-time
+          nullable: true
+          readOnly: true
+          example: "2026-12-05T17:15:00+03:00"
+        delivered_at:
+          type: string
+          format: date-time
+          nullable: true
+          readOnly: true
+          example: null
+
+    ErrorEnvelope:
+      type: object
+      description: Tüm mikroservislerde ortak kullanılan standart hata yanıt zarfı.
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [status, code, message, correlation_id]
+          properties:
+            status:
+              type: integer
+              example: 400
+            code:
+              type: string
+              example: invalid
+            message:
+              type: string
+              example: "'ASSIGNED' durumundaki teslimat tamamlanamaz (önce pickup yapılmalı)."
+            details:
+              nullable: true
+              oneOf:
+                - type: object
+                - type: array
+                  items:
+                    type: string
+              example:
+                - "'ASSIGNED' durumundaki teslimat tamamlanamaz (önce pickup yapılmalı)."
+            correlation_id:
+              type: string
+              example: 3e58adeb87e5432f86a4c330bf14215b
+
+  responses:
+    BadRequestError:
+      description: Geçersiz istek, mükerrer kurye profili veya durum makinesi ihlali
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+    UnauthorizedError:
+      description: Eksik veya geçersiz JWT token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+    ForbiddenError:
+      description: Kullanıcının rolü bu işlem için yetkili değil (RBAC)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+    NotFoundError:
+      description: İlgili kurye veya teslimat kaydı bulunamadı
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"

@@ -1,0 +1,297 @@
+services:
+  # ==================== ALTYAPI ====================
+  auth-db:
+    image: postgres:16-alpine
+    container_name: sdyt_auth_db
+    environment:
+      POSTGRES_DB: auth_db
+      POSTGRES_USER: ${POSTGRES_USER:-sdyt_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sdyt_pass}
+    ports:
+      - "5433:5432"
+    volumes:
+      - auth_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sdyt_user} -d auth_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  order-db:
+    image: postgres:16-alpine
+    container_name: sdyt_order_db
+    environment:
+      POSTGRES_DB: order_db
+      POSTGRES_USER: ${POSTGRES_USER:-sdyt_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sdyt_pass}
+    ports:
+      - "5434:5432"
+    volumes:
+      - order_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sdyt_user} -d order_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  payment-db:
+    image: postgres:16-alpine
+    container_name: sdyt_payment_db
+    environment:
+      POSTGRES_DB: payment_db
+      POSTGRES_USER: ${POSTGRES_USER:-sdyt_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sdyt_pass}
+    ports:
+      - "5435:5432"
+    volumes:
+      - payment_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sdyt_user} -d payment_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  courier-db:
+    image: postgres:16-alpine
+    container_name: sdyt_courier_db
+    environment:
+      POSTGRES_DB: courier_db
+      POSTGRES_USER: ${POSTGRES_USER:-sdyt_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sdyt_pass}
+    ports:
+      - "5436:5432"
+    volumes:
+      - courier_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sdyt_user} -d courier_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: sdyt_rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-sdyt_rabbit}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-sdyt_rabbit_pass}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  seq:
+    image: datalust/seq:latest
+    container_name: sdyt_seq
+    environment:
+      ACCEPT_EULA: "Y"
+      SEQ_FIRSTRUN_NOAUTHENTICATION: "true"
+    ports:
+      - "5341:5341"
+      - "8081:80"
+
+  # ==================== MİKROSERVİSLER ====================
+  auth-service:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE_DIR: services/auth-service
+    container_name: sdyt_auth_service
+    env_file: .env
+    environment:
+      DB_NAME: auth_db
+      DB_HOST: auth-db
+      DB_PORT: "5432"
+      SEQ_URL: http://seq:5341
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             python manage.py runserver 0.0.0.0:8001"
+    ports:
+      - "8001:8001"
+    depends_on:
+      auth-db:
+        condition: service_healthy
+
+  order-service:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE_DIR: services/order-service
+    container_name: sdyt_order_service
+    env_file: .env
+    environment:
+      DB_NAME: order_db
+      DB_HOST: order-db
+      DB_PORT: "5432"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      SEQ_URL: http://seq:5341
+      DELIVERY_FEE_FN_URL: http://delivery-fee-fn:8005/calculate
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             python manage.py runserver 0.0.0.0:8002"
+    ports:
+      - "8002:8002"
+    depends_on:
+      order-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      delivery-fee-fn:
+        condition: service_started
+
+  order-worker:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE_DIR: services/order-service
+    container_name: sdyt_order_worker
+    env_file: .env
+    environment:
+      DB_NAME: order_db
+      DB_HOST: order-db
+      DB_PORT: "5432"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      SEQ_URL: http://seq:5341
+    command: python manage.py run_order_worker
+    depends_on:
+      order-service:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE_DIR: services/payment-service
+    container_name: sdyt_payment_service
+    env_file: .env
+    environment:
+      DB_NAME: payment_db
+      DB_HOST: payment-db
+      DB_PORT: "5432"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      SEQ_URL: http://seq:5341
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             python manage.py runserver 0.0.0.0:8003"
+    ports:
+      - "8003:8003"
+    depends_on:
+      payment-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  payment-worker:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE_DIR: services/payment-service
+    container_name: sdyt_payment_worker
+    env_file: .env
+    environment:
+      DB_NAME: payment_db
+      DB_HOST: payment-db
+      DB_PORT: "5432"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      SEQ_URL: http://seq:5341
+    command: python manage.py run_payment_worker
+    depends_on:
+      payment-service:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+
+  courier-service:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE_DIR: services/courier-service
+    container_name: sdyt_courier_service
+    env_file: .env
+    environment:
+      DB_NAME: courier_db
+      DB_HOST: courier-db
+      DB_PORT: "5432"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      SEQ_URL: http://seq:5341
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             python manage.py runserver 0.0.0.0:8004"
+    ports:
+      - "8004:8004"
+    depends_on:
+      courier-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  courier-worker:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args:
+        SERVICE_DIR: services/courier-service
+    container_name: sdyt_courier_worker
+    env_file: .env
+    environment:
+      DB_NAME: courier_db
+      DB_HOST: courier-db
+      DB_PORT: "5432"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      SEQ_URL: http://seq:5341
+    command: python manage.py run_courier_worker
+    depends_on:
+      courier-service:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+
+  # ==================== SERVERLESS FONKSİYON ====================
+  delivery-fee-fn:
+    build:
+      context: .
+      dockerfile: functions/delivery-fee-fn/Dockerfile
+    container_name: sdyt_delivery_fee_fn
+    environment:
+      SEQ_URL: http://seq:5341
+    ports:
+      - "8005:8005"
+
+  # ==================== API GATEWAY ====================
+  api-gateway:
+    image: nginx:1.27-alpine
+    container_name: sdyt_api_gateway
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../Frontend:/usr/share/nginx/html:ro
+    ports:
+      - "8000:80"
+    depends_on:
+      - auth-service
+      - order-service
+      - payment-service
+      - courier-service
+      - delivery-fee-fn
+
+volumes:
+  auth_db_data:
+  order_db_data:
+  payment_db_data:
+  courier_db_data:

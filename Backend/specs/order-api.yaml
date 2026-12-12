@@ -1,0 +1,584 @@
+openapi: 3.0.3
+info:
+  title: Order Service API
+  version: 2.0.0
+  description: >
+    SDYT mikroservis mimarisinin restoran, menü yönetimi ve sipariş yaşam döngüsü (v1 & v2)
+    servisi. Sipariş oluşturma sırasında Serverless teslimat ücreti fonksiyonunu çağırır,
+    RabbitMQ üzerinden ödeme ve kurye akışlarını tetikler ve reddedilen siparişlerde Saga
+    telafi (iade) sürecini yönetir.
+  contact:
+    name: SDYT Geliştirme Ekibi
+
+servers:
+  - url: http://localhost:8000
+    description: Nginx API Gateway (Önerilen)
+  - url: http://localhost:8002
+    description: Order Service Doğrudan Erişim (Yerel Geliştirme)
+
+tags:
+  - name: Restaurants
+    description: Restoran ve menü yönetimi uç noktaları
+  - name: Orders (v1)
+    description: Sipariş oluşturma, listeleme, temel özet ve restoran onay/red işlemleri
+  - name: Orders (v2)
+    description: Saga durum geçiş tarihçesini (`state_history`) içeren genişletilmiş sipariş sorgulama
+
+paths:
+  /api/v1/restaurants/:
+    get:
+      tags: [Restaurants]
+      operationId: listRestaurants
+      summary: Tüm restoranları ve menülerini listeler
+      description: Herkese açık uç nokta. Sistemdeki tüm restoranları menü ürünleriyle birlikte döndürür.
+      responses:
+        "200":
+          description: Restoran ve menü listesi başarıyla getirildi
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RestaurantResponse"
+
+    post:
+      tags: [Restaurants]
+      operationId: createRestaurant
+      summary: Yeni restoran oluşturur (RESTAURANT veya ADMIN)
+      description: Yalnızca `RESTAURANT` veya `ADMIN` rolüne sahip kullanıcılar yeni restoran kaydı açabilir.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRestaurantRequest"
+      responses:
+        "201":
+          description: Restoran başarıyla oluşturuldu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestaurantResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /api/v1/restaurants/{id}/menu-items/:
+    post:
+      tags: [Restaurants]
+      operationId: createMenuItem
+      summary: Restorana menü ürünü ekler (RESTAURANT veya ADMIN)
+      description: Belirtilen restorana yeni bir menü ürünü ve fiyat bilgisi ekler.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Menü ürünü eklenecek restoranın kimliği
+          schema:
+            type: integer
+            example: 5
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMenuItemRequest"
+      responses:
+        "201":
+          description: Menü ürünü başarıyla eklendi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MenuItemResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /api/v1/orders/:
+    get:
+      tags: [Orders (v1)]
+      operationId: listOrders
+      summary: Kullanıcının rolüne göre siparişleri listeler
+      description: >
+        `CUSTOMER` yalnızca kendi siparişlerini, `RESTAURANT` kendi restoranına ait siparişleri,
+        `ADMIN` ise sistemdeki tüm siparişleri görüntüler.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Sipariş listesi başarıyla getirildi
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OrderV1Response"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+    post:
+      tags: [Orders (v1)]
+      operationId: createOrder
+      summary: Yeni sipariş oluşturur (CUSTOMER) ve ödeme akışını başlatır
+      description: >
+        Müşteri adına `PENDING_PAYMENT` durumunda yeni sipariş açar. Mesafeye (`distance_km`)
+        göre Serverless teslimat ücreti fonksiyonundan teslimat tutarını hesaplayıp toplam
+        tutara ekler ve RabbitMQ üzerinden `order.created` olayını yayınlar.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrderRequest"
+      responses:
+        "201":
+          description: Sipariş `PENDING_PAYMENT` durumunda oluşturuldu ve ödeme akışı başlatıldı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderV1Response"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /api/v1/orders/{id}/:
+    get:
+      tags: [Orders (v1)]
+      operationId: getOrderV1
+      summary: Sipariş temel detaylarını getirir (v1)
+      description: Geriye dönük uyumlu `v1` yanıtını döndürür; bu versiyonda `state_history` alanı bulunmaz.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Sorgulanacak siparişin kimliği
+          schema:
+            type: integer
+            example: 17
+      responses:
+        "200":
+          description: Temel sipariş özeti (v1)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderV1Response"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /api/v2/orders/{id}/:
+    get:
+      tags: [Orders (v2)]
+      operationId: getOrderV2
+      summary: Sipariş detayını durum geçiş tarihçesi (Saga izi) ile birlikte getirir (v2)
+      description: >
+        `v1` alanlarına ek olarak `api_version: "v2"` bilgisini ve siparişin geçtiği tüm
+        durum adımlarını kronolojik sırayla içeren `state_history` dizisini döndürür.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Sorgulanacak siparişin kimliği
+          schema:
+            type: integer
+            example: 17
+      responses:
+        "200":
+          description: Durum tarihçeli genişletilmiş sipariş detayı (v2)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderV2Response"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /api/v1/orders/{id}/accept/:
+    post:
+      tags: [Orders (v1)]
+      operationId: acceptOrder
+      summary: Restoran ödenmiş siparişi onaylar (WAITING_RESTAURANT -> PREPARING)
+      description: >
+        Yalnızca `WAITING_RESTAURANT` durumundaki siparişler onaylanabilir. Durumu `PREPARING`
+        yapar ve kurye ataması için RabbitMQ üzerinden `order.accepted` olayını yayınlar.
+        İptal edilmiş veya farklı durumdaki siparişlerde `400 Bad Request` döner.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Onaylanacak siparişin kimliği
+          schema:
+            type: integer
+            example: 18
+      responses:
+        "200":
+          description: Sipariş onaylandı (`PREPARING`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderV1Response"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /api/v1/orders/{id}/reject/:
+    post:
+      tags: [Orders (v1)]
+      operationId: rejectOrder
+      summary: Restoran siparişi reddeder ve Saga iade telafisini başlatır
+      description: >
+        `WAITING_RESTAURANT` durumundaki siparişi reddederek `REFUNDING` durumuna geçirir
+        ve RabbitMQ üzerinden `order.rejected` olayını yayınlar. Payment Service iadeyi
+        tamamladığında sipariş otomatik olarak `CANCELLED_REFUNDED` durumuna geçer.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Reddedilecek siparişin kimliği
+          schema:
+            type: integer
+            example: 17
+      responses:
+        "200":
+          description: Sipariş reddedildi ve Saga iade süreci (`REFUNDING`) başlatıldı
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderV1Response"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "`/api/v1/auth/login/` ucundan alınan JWT access token."
+
+  schemas:
+    OrderStatus:
+      type: string
+      enum:
+        - PENDING_PAYMENT
+        - PAYMENT_FAILED
+        - WAITING_RESTAURANT
+        - PREPARING
+        - ON_THE_WAY
+        - DELIVERED
+        - REFUNDING
+        - CANCELLED_REFUNDED
+      description: Sipariş durum makinesi ve Saga telafi durumları.
+      example: WAITING_RESTAURANT
+
+    CreateRestaurantRequest:
+      type: object
+      required: [name, address]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          example: Postman Burger
+        address:
+          type: string
+          minLength: 5
+          example: Serdivan / Sakarya
+
+    CreateMenuItemRequest:
+      type: object
+      required: [name, price]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          example: Cheeseburger
+        description:
+          type: string
+          nullable: true
+          example: Ozel soslu
+        price:
+          type: string
+          pattern: "^\\d+(\\.\\d{1,2})?$"
+          description: Ondalıklı ürün fiyatı (TL)
+          example: "200.00"
+
+    MenuItemResponse:
+      type: object
+      required: [id, name, price]
+      properties:
+        id:
+          type: integer
+          readOnly: true
+          example: 8
+        restaurant:
+          type: integer
+          readOnly: true
+          example: 5
+        name:
+          type: string
+          example: Cheeseburger
+        description:
+          type: string
+          nullable: true
+          example: Ozel soslu
+        price:
+          type: string
+          example: "200.00"
+
+    RestaurantResponse:
+      type: object
+      required: [id, name, address]
+      properties:
+        id:
+          type: integer
+          readOnly: true
+          example: 5
+        name:
+          type: string
+          example: Postman Burger
+        address:
+          type: string
+          example: Serdivan / Sakarya
+        menu_items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MenuItemResponse"
+
+    OrderItemRequest:
+      type: object
+      required: [menu_item_id, quantity]
+      properties:
+        menu_item_id:
+          type: integer
+          example: 8
+        quantity:
+          type: integer
+          minimum: 1
+          example: 1
+
+    CreateOrderRequest:
+      type: object
+      required: [restaurant_id, delivery_address, distance_km, items]
+      properties:
+        restaurant_id:
+          type: integer
+          example: 5
+        delivery_address:
+          type: string
+          minLength: 3
+          example: SUBU Kampus
+        distance_km:
+          type: number
+          format: float
+          minimum: 0
+          description: Serverless teslimat ücreti hesaplamasında kullanılan mesafe (km)
+          example: 5
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/OrderItemRequest"
+
+    OrderItemResponse:
+      type: object
+      required: [id, menu_item_id, name, quantity, unit_price]
+      properties:
+        id:
+          type: integer
+          readOnly: true
+          example: 21
+        menu_item_id:
+          type: integer
+          example: 8
+        name:
+          type: string
+          example: Cheeseburger
+        quantity:
+          type: integer
+          example: 1
+        unit_price:
+          type: string
+          example: "200.00"
+
+    OrderV1Response:
+      type: object
+      required: [id, customer_id, restaurant_id, status, delivery_address, delivery_fee, total_amount, created_at]
+      properties:
+        id:
+          type: integer
+          readOnly: true
+          example: 17
+        customer_id:
+          type: integer
+          readOnly: true
+          example: 12
+        restaurant_id:
+          type: integer
+          example: 5
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        delivery_address:
+          type: string
+          example: SUBU Kampus
+        distance_km:
+          type: number
+          format: float
+          example: 5
+        delivery_fee:
+          type: string
+          description: Serverless fonksiyon tarafından hesaplanan teslimat ücreti (TL)
+          example: "35.00"
+        total_amount:
+          type: string
+          description: Ürün toplamı + teslimat ücreti (TL)
+          example: "235.00"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItemResponse"
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          example: "2026-12-05T16:57:30+03:00"
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          example: "2026-12-05T16:57:35+03:00"
+
+    OrderStateHistoryItem:
+      type: object
+      required: [from_status, to_status, changed_at]
+      properties:
+        from_status:
+          type: string
+          nullable: true
+          example: REFUNDING
+        to_status:
+          $ref: "#/components/schemas/OrderStatus"
+        reason:
+          type: string
+          nullable: true
+          example: Ödeme iadesi tamamlandı
+        changed_at:
+          type: string
+          format: date-time
+          example: "2026-12-05T16:57:35+03:00"
+
+    OrderV2Response:
+      allOf:
+        - $ref: "#/components/schemas/OrderV1Response"
+        - type: object
+          required: [api_version, state_history]
+          properties:
+            api_version:
+              type: string
+              enum: [v2]
+              example: v2
+            state_history:
+              type: array
+              description: Siparişin yaşam döngüsü ve Saga telafi geçişlerinin kronolojik kaydı
+              items:
+                $ref: "#/components/schemas/OrderStateHistoryItem"
+
+    ErrorEnvelope:
+      type: object
+      description: Tüm mikroservislerde ortak kullanılan standart hata yanıt zarfı.
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [status, code, message, correlation_id]
+          properties:
+            status:
+              type: integer
+              example: 400
+            code:
+              type: string
+              example: invalid
+            message:
+              type: string
+              example: Doğrulama veya istek hatası.
+            details:
+              nullable: true
+              oneOf:
+                - type: object
+                - type: array
+                  items:
+                    type: string
+              example: null
+            correlation_id:
+              type: string
+              example: 92515c97257541f6a1f14804f3e85ea4
+
+  responses:
+    BadRequestError:
+      description: Geçersiz istek, restoran-ürün uyuşmazlığı veya durum makinesi ihlali
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+    UnauthorizedError:
+      description: Eksik veya geçersiz JWT token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+    ForbiddenError:
+      description: Kullanıcının rolü bu işlem için yetkili değil (RBAC)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+    NotFoundError:
+      description: İlgili restoran veya sipariş kaydı bulunamadı
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"

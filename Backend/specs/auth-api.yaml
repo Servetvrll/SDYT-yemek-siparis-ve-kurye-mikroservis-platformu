@@ -1,0 +1,303 @@
+openapi: 3.0.3
+info:
+  title: Auth Service API
+  version: 1.0.0
+  description: >
+    SDYT mikroservis mimarisinin kimlik doğrulama ve yetkilendirme (RBAC) servisi.
+    Müşteri kaydı, rol bilgisi içeren JWT (Access & Refresh) üretimi, profil sorgulama
+    ve yönetici (ADMIN) tarafından yetkili hesap oluşturma işlemlerini yönetir.
+  contact:
+    name: SDYT Geliştirme Ekibi
+
+servers:
+  - url: http://localhost:8000
+    description: Nginx API Gateway (Önerilen)
+  - url: http://localhost:8001
+    description: Auth Service Doğrudan Erişim (Yerel Geliştirme)
+
+tags:
+  - name: Authentication
+    description: Kayıt olma ve JWT ile oturum açma işlemleri
+  - name: Profile
+    description: Oturum açmış kullanıcının profil bilgileri
+  - name: Admin Management
+    description: Yalnızca ADMIN rolüne açık kullanıcı yönetimi uç noktaları
+
+paths:
+  /api/v1/auth/register/:
+    post:
+      tags: [Authentication]
+      operationId: registerCustomer
+      summary: Yeni müşteri kaydı (otomatik CUSTOMER rolü atanır)
+      description: >
+        Sisteme yeni bir müşteri hesabı kaydeder. Güvenlik gereği rol alanı istemciden
+        alınmaz ve sunucu tarafında otomatik olarak `CUSTOMER` atanır.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Müşteri hesabı başarıyla oluşturuldu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+
+  /api/v1/auth/login/:
+    post:
+      tags: [Authentication]
+      operationId: loginUser
+      summary: E-posta ve şifre ile giriş (rol bilgili JWT üretir)
+      description: >
+        Kullanıcı kimlik bilgilerini doğrular ve diğer mikroservislerin (Order, Payment,
+        Courier) doğrulayabileceği rol (`role`) bilgisini içeren JWT token çifti döndürür.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Giriş başarılı; access/refresh token ve kullanıcı özeti döner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /api/v1/auth/me/:
+    get:
+      tags: [Profile]
+      operationId: getCurrentUser
+      summary: Giriş yapmış kullanıcının bilgilerini getirir
+      description: Geçerli Bearer JWT token'ına sahip kullanıcının profil ve rol bilgilerini döndürür.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Kullanıcı profili ve rol bilgisi başarıyla getirildi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /api/v1/auth/admin/users/:
+    post:
+      tags: [Admin Management]
+      operationId: createPrivilegedUser
+      summary: Yönetici tarafından RESTAURANT, COURIER veya ADMIN hesabı oluşturma
+      description: >
+        RBAC korumalı uç nokta. Yalnızca `ADMIN` rolündeki kullanıcılar yeni restoran,
+        kurye veya yönetici hesabı oluşturabilir. Diğer roller `403 Forbidden` alır.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminCreateUserRequest"
+      responses:
+        "201":
+          description: Yetkili kullanıcı hesabı başarıyla oluşturuldu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestError"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "`/api/v1/auth/login/` ucundan alınan JWT access token."
+
+  schemas:
+    UserRole:
+      type: string
+      enum: [CUSTOMER, RESTAURANT, COURIER, ADMIN]
+      description: Sistemdeki rol tabanlı erişim kontrolü (RBAC) rolleri.
+      example: CUSTOMER
+
+    RegisterRequest:
+      type: object
+      required: [email, password, full_name]
+      properties:
+        email:
+          type: string
+          format: email
+          example: musteri@test.com
+        password:
+          type: string
+          format: password
+          minLength: 6
+          example: gizli123
+        full_name:
+          type: string
+          minLength: 2
+          example: Ahmet Yılmaz
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: admin@test.com
+        password:
+          type: string
+          format: password
+          example: admin123
+
+    AdminCreateUserRequest:
+      type: object
+      required: [email, password, full_name, role]
+      properties:
+        email:
+          type: string
+          format: email
+          example: kurye1@test.com
+        password:
+          type: string
+          format: password
+          minLength: 6
+          example: kurye123
+        full_name:
+          type: string
+          minLength: 2
+          example: Hızlı Kurye
+        role:
+          $ref: "#/components/schemas/UserRole"
+
+    UserResponse:
+      type: object
+      required: [id, email, full_name, role]
+      properties:
+        id:
+          type: integer
+          readOnly: true
+          example: 12
+        email:
+          type: string
+          format: email
+          example: musteri@test.com
+        full_name:
+          type: string
+          example: Ahmet Yılmaz
+        role:
+          $ref: "#/components/schemas/UserRole"
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          example: "2026-12-05T14:30:00+03:00"
+
+    LoginResponse:
+      type: object
+      required: [access, refresh, user]
+      properties:
+        access:
+          type: string
+          description: Kısa ömürlü JWT erişim anahtarı
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        refresh:
+          type: string
+          description: Yenileme (refresh) token'ı
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        user:
+          $ref: "#/components/schemas/UserResponse"
+
+    ErrorEnvelope:
+      type: object
+      description: Tüm mikroservislerde ortak kullanılan standart hata yanıt zarfı.
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [status, code, message, correlation_id]
+          properties:
+            status:
+              type: integer
+              example: 400
+            code:
+              type: string
+              example: invalid
+            message:
+              type: string
+              example: Doğrulama veya istek hatası.
+            details:
+              nullable: true
+              description: Alan bazlı doğrulama hataları veya ek detay listesi
+              oneOf:
+                - type: object
+                - type: array
+                  items:
+                    type: string
+              example: null
+            correlation_id:
+              type: string
+              description: Datalust Seq üzerinden dağıtık izleme (distributed tracing) kimliği
+              example: 92515c97257541f6a1f14804f3e85ea4
+
+  responses:
+    BadRequestError:
+      description: Geçersiz istek veya doğrulama hatası
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              status: 400
+              code: invalid
+              message: Doğrulama veya istek hatası.
+              details:
+                email: ["Bu e-posta adresi zaten kayıtlı."]
+              correlation_id: 3e58adeb87e5432f86a4c330bf14215b
+
+    UnauthorizedError:
+      description: Eksik, süresi dolmuş veya geçersiz kimlik bilgisi / JWT token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              status: 401
+              code: authentication_failed
+              message: Kimlik doğrulaması başarısız.
+              details: null
+              correlation_id: 7a12f4c890b14d2ea5c90123456789ab
+
+    ForbiddenError:
+      description: Kullanıcının rolü bu işlem için yetkili değil (RBAC)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              status: 403
+              code: permission_denied
+              message: Bu işlem için yetkiniz bulunmamaktadır.
+              details: null
+              correlation_id: 92515c97257541f6a1f14804f3e85ea4

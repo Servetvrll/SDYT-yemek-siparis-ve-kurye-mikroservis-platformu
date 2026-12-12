@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SDYT Yemek Sipariş & Kurye Portalı</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- ===== Üst çubuk ===== -->
+  <header class="topbar">
+    <div class="brand">SDYT <span>Yemek & Kurye</span></div>
+
+    <div class="topbar-actions">
+      <button type="button" id="btn-seed" class="btn btn-accent">Demo Verisi Hazırla</button>
+
+      <div class="role-switch" role="group" aria-label="Hızlı rol girişi">
+        <span class="role-switch-label">Hızlı giriş:</span>
+        <button type="button" class="btn btn-role" data-role="CUSTOMER">Müşteri</button>
+        <button type="button" class="btn btn-role" data-role="RESTAURANT">Restoran</button>
+        <button type="button" class="btn btn-role" data-role="COURIER">Kurye</button>
+        <button type="button" class="btn btn-role" data-role="ADMIN">Admin</button>
+      </div>
+    </div>
+
+    <div class="session" id="session-box" hidden>
+      <span class="session-name" id="session-name"></span>
+      <span class="role-badge" id="session-role"></span>
+      <button type="button" id="btn-logout" class="btn btn-ghost">Çıkış</button>
+    </div>
+  </header>
+
+  <!-- ===== Demo kurulum günlüğü ===== -->
+  <section class="seed-panel" id="seed-panel" hidden>
+    <div class="seed-panel-head">
+      <strong>Demo verisi kurulumu</strong>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-seed-close" aria-label="Kapat">Kapat</button>
+    </div>
+    <ol class="seed-log" id="seed-log"></ol>
+  </section>
+
+  <main class="container">
+    <!-- ===== Oturum kapalıyken: Giriş / Kayıt ===== -->
+    <section id="auth-view">
+      <div class="grid-2">
+        <form class="card" id="login-form" novalidate>
+          <h2>Giriş Yap</h2>
+          <label>E-posta
+            <input type="email" name="email" autocomplete="username" required>
+          </label>
+          <label>Şifre
+            <input type="password" name="password" autocomplete="current-password" required>
+          </label>
+          <button type="submit" class="btn btn-primary">Giriş Yap</button>
+        </form>
+
+        <form class="card" id="register-form" novalidate>
+          <h2>Müşteri Kaydı</h2>
+          <label>Ad Soyad
+            <input type="text" name="full_name" autocomplete="name" required>
+          </label>
+          <label>E-posta
+            <input type="email" name="email" autocomplete="email" required>
+          </label>
+          <label>Şifre
+            <input type="password" name="password" autocomplete="new-password" required>
+          </label>
+          <button type="submit" class="btn btn-primary">Kayıt Ol</button>
+          <p class="hint">Yeni hesaplar otomatik olarak <b>CUSTOMER</b> rolüyle açılır.</p>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Demo Hesapları</h2>
+        <p class="hint">Önce üst çubuktaki <b>Demo Verisi Hazırla</b> düğmesine basın, ardından rol düğmeleriyle tek tıkla giriş yapın.</p>
+        <table class="table">
+          <thead><tr><th>Rol</th><th>E-posta</th><th>Şifre</th></tr></thead>
+          <tbody id="demo-accounts"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ===== Oturum açıkken ===== -->
+    <section id="app-view" hidden>
+      <details class="card profile-card">
+        <summary><strong>Oturum Bilgisi</strong></summary>
+        <dl class="kv" id="profile"></dl>
+        <button type="button" id="btn-me" class="btn btn-ghost btn-sm">Profili Yenile (GET /auth/me/)</button>
+      </details>
+
+      <!-- ===== Müşteri (CUSTOMER) paneli ===== -->
+      <div id="customer-panel" class="panel" hidden>
+        <div class="customer-grid">
+          <section class="card">
+            <div class="card-head">
+              <h2>Restoranlar &amp; Menü</h2>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-restaurants-refresh">Yenile</button>
+            </div>
+            <div id="restaurant-list" class="restaurant-list"></div>
+          </section>
+
+          <aside class="card cart">
+            <div class="card-head">
+              <h2>Sepet</h2>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-cart-clear">Boşalt</button>
+            </div>
+            <p class="muted cart-restaurant" id="cart-restaurant"></p>
+            <ul class="cart-items" id="cart-items"></ul>
+
+            <form id="order-form" class="order-form" novalidate>
+              <label>Teslimat adresi
+                <input type="text" name="delivery_address" value="Moda Cad. No:5, Kadıköy / İstanbul" maxlength="300">
+              </label>
+              <label>Mesafe (km)
+                <input type="number" name="distance_km" value="3" min="0.1" max="50" step="0.1">
+              </label>
+
+              <dl class="totals">
+                <dt>Ara toplam</dt><dd id="cart-subtotal">0,00 TL</dd>
+                <dt>Teslimat ücreti <small class="muted">(Serverless)</small></dt><dd id="cart-fee">—</dd>
+                <dt class="total">Toplam</dt><dd class="total" id="cart-total">—</dd>
+              </dl>
+              <p class="fee-rule" id="cart-fee-rule"></p>
+
+              <button type="submit" class="btn btn-primary" id="btn-order">Siparişi Oluştur</button>
+            </form>
+
+            <div class="cart-test">
+              <button type="button" class="btn btn-warn btn-sm" id="btn-limit-test">Limit Aşımı Test Sepeti (5000 TL+)</button>
+              <p class="hint">Sepeti 5000 TL üstüne doldurur; sipariş verildiğinde ödeme <b>PAYMENT_FAILED</b> ile reddedilir.</p>
+            </div>
+          </aside>
+        </div>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>Siparişlerim</h2>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-orders-refresh">Yenile</button>
+          </div>
+          <table class="table orders-table">
+            <thead>
+              <tr><th>Sipariş</th><th>Restoran</th><th>Ürünler</th><th>Tutar</th><th>Durum</th><th>Tarih</th></tr>
+            </thead>
+            <tbody id="customer-orders"></tbody>
+          </table>
+          <p class="hint">Ayrıntı, Saga tarihçesi ve v1/v2 karşılaştırması için bir siparişe tıklayın.</p>
+        </section>
+      </div>
+
+      <!-- ===== Restoran (RESTAURANT) paneli ===== -->
+      <div id="restaurant-panel" class="panel" hidden>
+        <section class="card">
+          <div class="card-head">
+            <h2>Gelen Siparişler</h2>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-restaurant-orders-refresh">Yenile</button>
+          </div>
+          <table class="table orders-table">
+            <thead>
+              <tr><th>Sipariş</th><th>Restoran</th><th>Ürünler</th><th>Tutar</th><th>Durum</th><th>Tarih</th><th>İşlem</th></tr>
+            </thead>
+            <tbody id="restaurant-orders"></tbody>
+          </table>
+          <p class="hint"><b>WAITING_RESTAURANT</b> siparişleri onaylanabilir veya reddedilebilir (ret → Saga iadesi). Ayrıntı için satıra tıklayın.</p>
+        </section>
+
+        <div class="grid-2">
+          <section class="card">
+            <div class="card-head">
+              <h2>Restoranlarım</h2>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-my-restaurants-refresh">Yenile</button>
+            </div>
+            <div id="my-restaurants" class="restaurant-list"></div>
+          </section>
+
+          <div class="stack">
+            <form class="card" id="restaurant-form" novalidate>
+              <h2>Yeni Restoran</h2>
+              <label>Restoran adı
+                <input type="text" name="name" maxlength="150">
+              </label>
+              <label>Adres
+                <input type="text" name="address" maxlength="255">
+              </label>
+              <button type="submit" class="btn btn-primary">Restoran Ekle</button>
+            </form>
+
+            <form class="card" id="menu-item-form" novalidate>
+              <h2>Menü Ürünü Ekle</h2>
+              <label>Restoran
+                <select name="restaurant_id"></select>
+              </label>
+              <label>Ürün adı
+                <input type="text" name="name" maxlength="150">
+              </label>
+              <label>Açıklama
+                <input type="text" name="description">
+              </label>
+              <label>Fiyat (TL)
+                <input type="number" name="price" min="0" step="0.01">
+              </label>
+              <button type="submit" class="btn btn-primary">Ürün Ekle</button>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== Kurye (COURIER) paneli ===== -->
+      <div id="courier-panel" class="panel" hidden>
+        <section class="card">
+          <div class="card-head">
+            <h2>Kurye Profilim</h2>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-courier-refresh">Yenile</button>
+          </div>
+
+          <div id="courier-profile-view" hidden>
+            <dl class="kv" id="courier-profile-kv"></dl>
+            <div class="button-row">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-courier-available">Müsait Yap (AVAILABLE)</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-courier-offline">Çevrimdışı Yap (OFFLINE)</button>
+            </div>
+            <p class="hint" id="courier-busy-hint" hidden>Aktif teslimatınız var (<b>BUSY</b>); teslimat tamamlanınca otomatik olarak tekrar <b>AVAILABLE</b> olursunuz.</p>
+          </div>
+
+          <form id="courier-create-form" class="stack-form" hidden novalidate>
+            <p class="muted">Henüz kurye profiliniz yok. Sipariş atanabilmesi için profil oluşturun.</p>
+            <label>Ad Soyad
+              <input type="text" name="full_name" maxlength="150">
+            </label>
+            <label>Araç tipi
+              <select name="vehicle_type">
+                <option>Motor</option>
+                <option>Bisiklet</option>
+                <option>Otomobil</option>
+                <option>Yaya</option>
+              </select>
+            </label>
+            <button type="submit" class="btn btn-primary">Profil Oluştur</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>Teslimatlarım</h2>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-deliveries-refresh">Yenile</button>
+          </div>
+          <table class="table">
+            <thead>
+              <tr><th>Teslimat</th><th>Sipariş</th><th>Restoran</th><th>Teslimat adresi</th><th>Durum</th><th>Zaman</th><th>İşlem</th></tr>
+            </thead>
+            <tbody id="courier-deliveries"></tbody>
+          </table>
+        </section>
+      </div>
+
+      <!-- ===== Admin (ADMIN) paneli ===== -->
+      <div id="admin-panel" class="panel" hidden>
+        <form class="card" id="admin-user-form" novalidate>
+          <h2>Yeni Hesap Oluştur</h2>
+          <div class="form-row">
+            <label>Ad Soyad
+              <input type="text" name="full_name" maxlength="150">
+            </label>
+            <label>E-posta
+              <input type="email" name="email" autocomplete="off">
+            </label>
+            <label>Şifre
+              <input type="password" name="password" autocomplete="new-password">
+            </label>
+            <label>Rol
+              <select name="role">
+                <option value="CUSTOMER">CUSTOMER</option>
+                <option value="RESTAURANT">RESTAURANT</option>
+                <option value="COURIER">COURIER</option>
+                <option value="ADMIN">ADMIN</option>
+              </select>
+            </label>
+            <button type="submit" class="btn btn-primary">Hesap Oluştur</button>
+          </div>
+        </form>
+
+        <section class="card">
+          <div class="tabs" role="tablist" aria-label="Yönetim sekmeleri">
+            <button type="button" class="tab" role="tab" data-tab="orders">Siparişler</button>
+            <button type="button" class="tab" role="tab" data-tab="payments">Ödemeler &amp; İadeler</button>
+            <button type="button" class="tab" role="tab" data-tab="couriers">Kuryeler</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-admin-refresh">Yenile</button>
+          </div>
+
+          <div class="tab-panel" data-panel="orders" role="tabpanel">
+            <table class="table orders-table">
+              <thead>
+                <tr><th>Sipariş</th><th>Müşteri</th><th>Restoran</th><th>Ürünler</th><th>Tutar</th><th>Durum</th><th>Tarih</th></tr>
+              </thead>
+              <tbody id="admin-orders"></tbody>
+            </table>
+          </div>
+
+          <div class="tab-panel" data-panel="payments" role="tabpanel" hidden>
+            <table class="table">
+              <thead>
+                <tr><th>Ödeme</th><th>Sipariş</th><th>Müşteri</th><th>Tutar</th><th>Durum</th><th>Hata / İade nedeni</th><th>Tarih</th><th></th></tr>
+              </thead>
+              <tbody id="admin-payments"></tbody>
+            </table>
+          </div>
+
+          <div class="tab-panel" data-panel="couriers" role="tabpanel" hidden>
+            <table class="table">
+              <thead>
+                <tr><th>Kurye</th><th>Kullanıcı ID</th><th>Ad Soyad</th><th>Araç</th><th>Durum</th><th>Güncellenme</th><th>İşlem</th></tr>
+              </thead>
+              <tbody id="admin-couriers"></tbody>
+            </table>
+            <p class="hint">Teslimattaki (<b>BUSY</b>) kuryenin durumu elle değiştirilemez.</p>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===== Ortak Sipariş Detay Modalı ===== -->
+  <div class="modal-overlay" id="order-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="order-modal-title">
+      <div class="modal-head">
+        <h2 id="order-modal-title">Sipariş</h2>
+        <span id="order-modal-status"></span>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-modal-refresh">Yenile</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-modal-close">Kapat</button>
+      </div>
+      <div class="modal-body" id="order-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ===== İstek izleyici ===== -->
+  <footer class="monitor" id="monitor">
+    <div class="monitor-head">
+      <strong>İstek İzleyici</strong>
+      <span class="muted">son 10 istek · X-Correlation-ID → Seq</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-monitor-clear">Temizle</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-monitor-toggle" aria-expanded="true">Gizle</button>
+    </div>
+    <div class="monitor-body" id="monitor-body">
+      <table class="table table-compact">
+        <thead>
+          <tr><th>Saat</th><th>Durum</th><th>İstek</th><th>X-Correlation-ID</th><th>Seq</th></tr>
+        </thead>
+        <tbody id="monitor-rows">
+          <tr class="empty"><td colspan="5">Henüz istek yok.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </footer>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
